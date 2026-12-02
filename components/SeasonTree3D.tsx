@@ -1238,6 +1238,15 @@ export default function SeasonTree3D({
               <coneGeometry args={[0.007, 0.028, 7]} />
               <BrightMat color="#ff9442" boost={0.4} />
             </mesh>
+            {/* Coal-black eyes */}
+            <mesh position={[-0.014, 0.128, 0.034]}>
+              <sphereGeometry args={[0.0048, 10, 10]} />
+              <BrightMat color="#1c1e26" boost={0.05} />
+            </mesh>
+            <mesh position={[0.014, 0.128, 0.034]}>
+              <sphereGeometry args={[0.0048, 10, 10]} />
+              <BrightMat color="#1c1e26" boost={0.05} />
+            </mesh>
             {/* Cozy top hat */}
             <mesh position={[0, 0.152, 0]}>
               <cylinderGeometry args={[0.038, 0.038, 0.008, 12]} />

@@ -34,17 +34,17 @@ function createGooseWingOuterGeo(): THREE.BufferGeometry {
 const GOOSE_WING_INNER_GEO = createGooseWingInnerGeo();
 const GOOSE_WING_OUTER_GEO = createGooseWingOuterGeo();
 
-// Sculpted curved waterfall ribbon from bamboo flume over wheel paddles into the pond
+// Sculpted curved waterfall ribbon from bamboo flume cleanly in front of wheel paddles into the pond
 const WATERFALL_STREAM_GEO = (() => {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.168, -0.055),
-    new THREE.Vector3(0, 0.158, 0.005),
-    new THREE.Vector3(0, 0.135, 0.052),
-    new THREE.Vector3(0, 0.075, 0.082),
-    new THREE.Vector3(0, 0.012, 0.102),
+    new THREE.Vector3(0, 0.193, -0.096),
+    new THREE.Vector3(0, 0.183, -0.018),
+    new THREE.Vector3(0, 0.165, 0.048),
+    new THREE.Vector3(0, 0.100, 0.086),
+    new THREE.Vector3(0, 0.012, 0.094),
   ]);
-  const geo = new THREE.TubeGeometry(curve, 24, 0.011, 8, false);
-  geo.scale(1.35, 1, 0.72); // flatten into a graceful water ribbon
+  const geo = new THREE.TubeGeometry(curve, 24, 0.007, 8, false);
+  geo.scale(1.7, 1, 1); // widen along X into a flat water ribbon without shifting Z coordinates
   return geo;
 })();
 
@@ -225,7 +225,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
       drop.position.set(
         Math.cos(ang) * rad,
         0.014 + Math.sin(u * Math.PI) * 0.026,
-        0.076 + Math.sin(ang) * rad * 0.7,
+        0.094 + Math.sin(ang) * rad * 0.7,
       );
       drop.scale.setScalar((1 - u * 0.6) * 0.0042);
     }
@@ -233,7 +233,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
       const fm = waterFoamRefs.current[i];
       if (!fm) continue;
       const u = (t * (1.4 + waterBoost * 0.6) + i / 3) % 1;
-      fm.position.set((i - 1) * 0.012, 0.012, 0.078 + u * 0.018);
+      fm.position.set((i - 1) * 0.012, 0.012, 0.094 + u * 0.018);
       fm.scale.setScalar((1 - u * 0.4) * (0.0065 + Math.sin(u * Math.PI) * 0.004));
     }
     if (rippleRef.current) {
@@ -500,28 +500,28 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
             rippleTimeRef.current = 1.4;
           }}
         >
-          {/* Elevated Bamboo/Wood Water Flume feeding water onto the top of the wheel */}
-          <group position={[0, 0.158, -0.048]} rotation={[0.16, 0, 0]}>
+          {/* Elevated Bamboo/Wood Water Flume feeding water cleanly above the wheel */}
+          <group position={[0, 0.188, -0.066]} rotation={[0.14, 0, 0]}>
             {/* Flume trough bottom & side walls */}
             <mesh position={[0, 0, 0]}>
-              <boxGeometry args={[0.036, 0.006, 0.105]} />
+              <boxGeometry args={[0.036, 0.006, 0.094]} />
               <BrightMat color="#9dbf76" boost={0.34} />
             </mesh>
             <mesh position={[-0.018, 0.008, 0]}>
-              <boxGeometry args={[0.005, 0.016, 0.105]} />
+              <boxGeometry args={[0.005, 0.016, 0.094]} />
               <BrightMat color="#8ab065" boost={0.32} />
             </mesh>
             <mesh position={[0.018, 0.008, 0]}>
-              <boxGeometry args={[0.005, 0.016, 0.105]} />
+              <boxGeometry args={[0.005, 0.016, 0.094]} />
               <BrightMat color="#8ab065" boost={0.32} />
             </mesh>
-            {/* Flume wooden stilt legs */}
-            <mesh position={[-0.016, -0.082, -0.035]} rotation={[-0.16, 0, 0]}>
-              <cylinderGeometry args={[0.004, 0.005, 0.165, 6]} />
+            {/* Flume wooden stilt legs (behind the wheel) */}
+            <mesh position={[-0.016, -0.095, -0.032]} rotation={[-0.14, 0, 0]}>
+              <cylinderGeometry args={[0.004, 0.005, 0.192, 6]} />
               <BrightMat color="#a87448" boost={0.30} />
             </mesh>
-            <mesh position={[0.016, -0.082, -0.035]} rotation={[-0.16, 0, 0]}>
-              <cylinderGeometry args={[0.004, 0.005, 0.165, 6]} />
+            <mesh position={[0.016, -0.095, -0.032]} rotation={[-0.14, 0, 0]}>
+              <cylinderGeometry args={[0.004, 0.005, 0.192, 6]} />
               <BrightMat color="#a87448" boost={0.30} />
             </mesh>
           </group>
@@ -538,7 +538,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
           </mesh>
 
           {/* Pulsing concentric splash ring where the waterfall meets the pond */}
-          <mesh ref={splashRingRef} position={[0, 0.013, 0.076]} rotation={[-Math.PI / 2, 0, 0]}>
+          <mesh ref={splashRingRef} position={[0, 0.013, 0.094]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry args={[0.018, 0.025, 20]} />
             <meshBasicMaterial color="#ffffff" transparent opacity={0.6} depthWrite={false} />
           </mesh>
@@ -569,33 +569,33 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
             </mesh>
           ))}
 
-          {/* A-frame support */}
-          <mesh position={[0.035, 0.065, 0]} rotation={[0, 0, 0.15]}>
-            <boxGeometry args={[0.012, 0.13, 0.016]} />
+          {/* A-frame support posts terminating cleanly at the axle bearing, clear of paddles */}
+          <mesh position={[0.032, 0.048, 0]} rotation={[0, 0, 0.08]}>
+            <boxGeometry args={[0.010, 0.098, 0.014]} />
             <BrightMat color="#b88456" boost={0.30} />
           </mesh>
-          <mesh position={[-0.035, 0.065, 0]} rotation={[0, 0, -0.15]}>
-            <boxGeometry args={[0.012, 0.13, 0.016]} />
+          <mesh position={[-0.032, 0.048, 0]} rotation={[0, 0, -0.08]}>
+            <boxGeometry args={[0.010, 0.098, 0.014]} />
             <BrightMat color="#b88456" boost={0.30} />
           </mesh>
           {/* Rotating Wheel */}
-          <group ref={waterWheelRef} position={[0, 0.088, 0]}>
+          <group ref={waterWheelRef} position={[0, 0.092, 0]}>
             <mesh rotation={[0, Math.PI / 2, 0]}>
-              <torusGeometry args={[0.068, 0.008, 6, 16]} />
+              <torusGeometry args={[0.064, 0.007, 6, 16]} />
               <BrightMat color="#d49e6a" boost={0.34} />
             </mesh>
             <mesh rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.012, 0.012, 0.055, 8]} />
+              <cylinderGeometry args={[0.010, 0.010, 0.074, 8]} />
               <BrightMat color="#a87448" boost={0.30} />
             </mesh>
             {[0, 1, 2, 3, 4, 5].map((k) => (
               <group key={k} rotation={[(k * Math.PI) / 3, 0, 0]}>
                 <mesh>
-                  <boxGeometry args={[0.012, 0.136, 0.008]} />
+                  <boxGeometry args={[0.010, 0.128, 0.007]} />
                   <BrightMat color="#c7915c" boost={0.32} />
                 </mesh>
-                <mesh position={[0, 0.068, 0]}>
-                  <boxGeometry args={[0.036, 0.018, 0.007]} />
+                <mesh position={[0, 0.064, 0]}>
+                  <boxGeometry args={[0.032, 0.016, 0.006]} />
                   <BrightMat color="#e0ad77" boost={0.35} />
                 </mesh>
               </group>
