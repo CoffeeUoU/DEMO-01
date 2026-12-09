@@ -4,6 +4,8 @@ import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, ThreeEvent } from "@react-three/fiber";
 import type { Season as SeasonKey } from "./SeasonTree3D";
+import { Glow, WarmLight, getBeamTexture } from "./Glow";
+import { book } from "@/lib/store";
 
 const SHARED_BLOB_GEO = new THREE.IcosahedronGeometry(1, 1);
 
@@ -47,6 +49,93 @@ const WATERFALL_STREAM_GEO = (() => {
   geo.scale(1.7, 1, 1); // widen along X into a flat water ribbon without shifting Z coordinates
   return geo;
 })();
+
+// Winter gift box click-to-open sequence assets
+const GIFT_OPEN_DUR = 4.2;
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const easeOutBack = (x: number) => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+const GIFT_STAR_GEO = (() => {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 1 : 0.46;
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) s.moveTo(x, y);
+    else s.lineTo(x, y);
+  }
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.28,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.08,
+    bevelSegments: 1,
+  });
+  geo.center();
+  return geo;
+})();
+const GIFT_PARTY_COLORS = ["#ff6f8e", "#ffe066", "#7fd8ff", "#a8f0b8", "#d7a8ff", "#ffffff", "#ffa94d", "#ff8fd8"];
+const GIFT_CONFETTI = Array.from({ length: 44 }, (_, i) => {
+  const a = i * 2.39996;
+  const h = 0.035 + (((i * 37) % 11) / 11) * 0.075;
+  return {
+    vx: Math.cos(a) * h,
+    vz: Math.sin(a) * h,
+    vy: 0.17 + (((i * 53) % 7) / 7) * 0.17,
+    spin: 4 + (i % 5) * 1.6,
+    size: 0.0042 + ((i * 17) % 5) * 0.0007,
+    delay: (i % 6) * 0.02,
+    color: GIFT_PARTY_COLORS[i % GIFT_PARTY_COLORS.length],
+  };
+});
+
+// Curly party streamer: a flat ribbon coiled like a spring along +Y (unit length)
+const GIFT_STREAMER_GEO = (() => {
+  const SEG = 72;
+  const TURNS = 3.2;
+  const R = 0.11;
+  const W = 0.07;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let k = 0; k <= SEG; k++) {
+    const s = k / SEG;
+    const ang = s * TURNS * Math.PI * 2;
+    const r = R * (0.55 + 0.45 * Math.sin(s * Math.PI)); // tapered coil
+    const x = Math.sin(ang) * r;
+    const z = Math.cos(ang) * r;
+    const y = s - 0.5;
+    pos.push(x, y - W / 2, z, x, y + W / 2, z);
+    if (k < SEG) {
+      const b = k * 2;
+      idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+})();
+const GIFT_STREAMERS = Array.from({ length: 12 }, (_, i) => {
+  const a = i * 2.39996 + 0.7;
+  const h = 0.04 + (((i * 29) % 7) / 7) * 0.05;
+  return {
+    vx: Math.cos(a) * h,
+    vz: Math.sin(a) * h,
+    vy: 0.24 + (((i * 41) % 5) / 5) * 0.12,
+    tilt: 0.5 + ((i * 13) % 4) * 0.18,
+    yaw: a,
+    spin: (i % 2 === 0 ? 1 : -1) * (2.2 + (i % 3) * 0.8),
+    len: 0.07 + ((i * 7) % 4) * 0.012,
+    delay: (i % 4) * 0.03,
+    color: GIFT_PARTY_COLORS[(i * 3) % GIFT_PARTY_COLORS.length],
+  };
+});
 
 function createFlowingWaterTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
@@ -163,6 +252,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
   const scarecrowSpinRef = useRef(0);
   const fireBoostRef = useRef(0);
   const mailBounceRef = useRef(0);
+  const giftOpenRef = useRef(0);
 
   const waterWheelRef = useRef<THREE.Group>(null);
   const waterDropRefs = useRef<(THREE.Mesh | null)[]>([]);
@@ -176,6 +266,17 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
   const fireLightRef = useRef<THREE.PointLight>(null);
   const emberRefs = useRef<(THREE.Mesh | null)[]>([]);
   const mailboxFlagRef = useRef<THREE.Group>(null);
+  const floatingGiftRef = useRef<THREE.Group>(null);
+  const giftLidRef = useRef<THREE.Group>(null);
+  const giftStarRef = useRef<THREE.Group>(null);
+  const giftBeamRef = useRef<THREE.Mesh>(null);
+  const giftInnerGlowRef = useRef<THREE.Mesh>(null);
+  const giftLightRef = useRef<THREE.PointLight>(null);
+  const giftConfettiRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const giftStreamerRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const giftHaloRef = useRef<THREE.Group>(null);
+  const giftGroundRingRef = useRef<THREE.Mesh>(null);
+  const giftSparkRefs = useRef<(THREE.Mesh | null)[]>([]);
 
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
@@ -186,6 +287,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
     if (scarecrowSpinRef.current > 0) scarecrowSpinRef.current = Math.max(0, scarecrowSpinRef.current - dt);
     if (fireBoostRef.current > 0) fireBoostRef.current = Math.max(0, fireBoostRef.current - dt);
     if (mailBounceRef.current > 0) mailBounceRef.current = Math.max(0, mailBounceRef.current - dt);
+    if (giftOpenRef.current > 0) giftOpenRef.current = Math.max(0, giftOpenRef.current - dt);
 
     const waterBoost = waterBoostRef.current;
     const rippleTime = rippleTimeRef.current;
@@ -268,7 +370,7 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
       flameInnerRef.current.scale.set(0.85 * boostMul * 0.85, f * boostMul, 0.85 * boostMul * 0.85);
     }
     if (fireLightRef.current) {
-      fireLightRef.current.intensity = (0.38 + Math.sin(t * 13) * 0.08) * boostMul;
+      fireLightRef.current.intensity = (0.38 + Math.sin(t * 13) * 0.08) * boostMul * book.light.warm;
     }
     for (let i = 0; i < 4; i++) {
       const em = emberRefs.current[i];
@@ -280,6 +382,206 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
         Math.cos(u * 5 + i) * 0.025,
       );
       em.scale.setScalar((1 - u) * (0.008 + fireBoost * 0.003));
+    }
+
+    // Winter floating rotating glowing gift box (+ click-to-open sequence)
+    const openRem = giftOpenRef.current;
+    const opening = openRem > 0;
+    const ge = opening ? GIFT_OPEN_DUR - openRem : 0; // elapsed seconds in open sequence
+    // openK: 0 = closed/idle, 1 = fully burst open (smooth, no overshoot)
+    let lidK = 0;
+    if (opening && ge >= 0.35) {
+      if (ge < 3.4) lidK = clamp01((ge - 0.35) / 0.25);
+      else lidK = 1 - clamp01((ge - 3.4) / 0.7);
+    }
+    const anticip = opening && ge < 0.35 ? 1 - ge / 0.35 : 0;
+    let giftY = 0.095;
+    let giftRotY = 0;
+    if (floatingGiftRef.current) {
+      const g = floatingGiftRef.current;
+      const bob = Math.sin(t * 2.2) * 0.016 * (1 - lidK * 0.6);
+      giftY = 0.095 + bob + lidK * 0.006;
+      g.position.y = giftY;
+      const spin = opening ? (ge < 0.35 ? 9 : 1.15 * (1 - lidK * 0.85)) : 1.15;
+      g.rotation.y += dt * spin;
+      giftRotY = g.rotation.y;
+      const calm = 1 - lidK;
+      // Recoil kick at the instant the confetti blasts the lid off
+      const kick = opening && ge >= 0.35 && ge < 0.6 ? Math.sin(((ge - 0.35) / 0.25) * Math.PI) : 0;
+      g.rotation.z = Math.sin(t * 1.7) * 0.08 * calm + Math.sin(ge * 70) * 0.14 * anticip + kick * 0.1;
+      g.rotation.x = Math.cos(t * 1.4) * 0.06 * calm;
+      const sq = anticip > 0 ? 1 - Math.sin((1 - anticip) * Math.PI) * 0.14 : 1;
+      if (anticip > 0) g.scale.set(1 + (1 - sq) * 0.5, sq, 1 + (1 - sq) * 0.5);
+      else g.scale.set(1 - kick * 0.05, 1 + kick * 0.12, 1 - kick * 0.05);
+    }
+
+    // Lid blasted off by the confetti: ballistic tumble -> lands in the snow -> floats back on
+    if (giftLidRef.current) {
+      const lid = giftLidRef.current;
+      const closedY = giftY + 0.022; // lid centre height when sitting on the box (outer frame)
+      let px = 0;
+      let py = closedY;
+      let pz = 0;
+      let rx = 0;
+      let ry = giftRotY; // idle: follow the box spin
+      let rz = 0;
+      if (opening) {
+        const LAUNCH = 0.35;
+        const VX = -0.05;
+        const VZ = 0.044;
+        const VY = 0.38;
+        const G = 0.5;
+        const BASE = 0.124;
+        const GROUND = 0.021;
+        const tl = (VY + Math.sqrt(VY * VY + 2 * G * (BASE - GROUND))) / G; // time to land
+        const landX = VX * tl;
+        const landZ = VZ * tl;
+        const restRy = 0.6;
+        if (ge < LAUNCH) {
+          // rattling lid as pressure builds inside
+          py = closedY + Math.abs(Math.sin(ge * 55)) * 0.006 * (1 - anticip * 0.3);
+          rz = Math.sin(ge * 48) * 0.12;
+        } else if (ge < LAUNCH + tl) {
+          const tau = ge - LAUNCH;
+          const f = tau / tl;
+          px = VX * tau;
+          pz = VZ * tau;
+          py = BASE + VY * tau - 0.5 * G * tau * tau;
+          // two full forward flips + one side roll, ending flat (bow up)
+          rx = -Math.PI * 4 * (1 - (1 - f) * (1 - f));
+          rz = Math.PI * 2 * f;
+          ry = giftRotY * (1 - f) + restRy * f;
+        } else if (ge < 3.4) {
+          const ld = ge - LAUNCH - tl;
+          const bounce = Math.abs(Math.sin(ld * 14)) * 0.012 * Math.exp(-ld * 7);
+          px = landX;
+          pz = landZ;
+          py = GROUND + bounce;
+          rx = Math.sin(ld * 16) * 0.12 * Math.exp(-ld * 6);
+          rz = Math.cos(ld * 13) * 0.08 * Math.exp(-ld * 6);
+          ry = restRy;
+        } else {
+          // magically floats back up in an arc and snaps onto the box
+          const k0 = clamp01((ge - 3.4) / 0.7);
+          const k = k0 * k0 * (3 - 2 * k0);
+          px = landX * (1 - k);
+          pz = landZ * (1 - k);
+          py = GROUND + (closedY - GROUND) * k + Math.sin(k * Math.PI) * 0.06;
+          ry = restRy + (giftRotY - restRy) * k + Math.PI * 2 * k;
+          rz = Math.sin(k * Math.PI) * 0.25;
+        }
+      }
+      // Convert from outer (non-spinning) frame into the spinning gift group's local frame
+      const ox = px;
+      const oy = py - giftY;
+      const oz = pz;
+      const c = Math.cos(-giftRotY);
+      const s = Math.sin(-giftRotY);
+      lid.position.set(ox * c + oz * s, oy, -ox * s + oz * c);
+      lid.rotation.set(rx, ry - giftRotY, rz, "YXZ");
+    }
+    if (giftInnerGlowRef.current) {
+      giftInnerGlowRef.current.scale.setScalar(Math.max(0.001, Math.min(1, lidK)));
+    }
+    if (giftLightRef.current) {
+      giftLightRef.current.intensity = (0.48 + Math.max(0, lidK) * 0.95) * book.light.warm;
+    }
+    if (giftHaloRef.current) {
+      const pulse = 1 + Math.sin(t * 3.0) * 0.12 + Math.max(0, lidK) * 0.45;
+      giftHaloRef.current.scale.setScalar(pulse);
+    }
+    if (giftGroundRingRef.current) {
+      const s = 1 - Math.sin(t * 2.2) * 0.14 + Math.max(0, lidK) * 0.35;
+      giftGroundRingRef.current.scale.setScalar(s);
+    }
+    for (let i = 0; i < 4; i++) {
+      const sp = giftSparkRefs.current[i];
+      if (!sp) continue;
+      const a = t * (1.4 + i * 0.18 + lidK * 2.2) + (i * Math.PI) / 2;
+      const r = 0.056 + Math.sin(t * 2.5 + i) * 0.008 + Math.max(0, lidK) * 0.03;
+      sp.position.set(
+        Math.cos(a) * r,
+        giftY + Math.sin(t * 2.2 + i * 1.4) * 0.032,
+        Math.sin(a) * r,
+      );
+      const sc = (0.65 + 0.35 * Math.sin(t * 4.5 + i * 2)) * 0.0055;
+      sp.scale.setScalar(sc);
+    }
+
+    // Confetti burst out of the opened box (fluttering down, settling on the snow)
+    const originY = giftY + 0.03;
+    const CONF_LIFE = 2.6;
+    for (let i = 0; i < GIFT_CONFETTI.length; i++) {
+      const m = giftConfettiRefs.current[i];
+      if (!m) continue;
+      const c = GIFT_CONFETTI[i];
+      const ce = ge - 0.33 - c.delay;
+      if (!opening || ce <= 0 || ce >= CONF_LIFE) {
+        m.visible = false;
+        continue;
+      }
+      m.visible = true;
+      const rawY = originY + c.vy * ce - 0.16 * ce * ce;
+      const landed = rawY <= 0.014;
+      const sway = Math.sin(ce * 7 + i) * 0.007 * Math.min(1, ce);
+      m.position.set(c.vx * ce + sway, landed ? 0.014 : rawY, c.vz * ce + sway * 0.6);
+      if (!landed) m.rotation.set(t * c.spin, t * c.spin * 0.7, t * c.spin * 0.4);
+      else m.rotation.set(0, i, 0);
+      const life = ce / CONF_LIFE;
+      m.scale.setScalar(c.size * (1 - life * life * life));
+    }
+
+    // Curly party streamers shooting out, unfurling and drifting down slowly
+    const STR_LIFE = 2.9;
+    for (let i = 0; i < GIFT_STREAMERS.length; i++) {
+      const m = giftStreamerRefs.current[i];
+      if (!m) continue;
+      const sd = GIFT_STREAMERS[i];
+      const st = ge - 0.33 - sd.delay;
+      if (!opening || st <= 0 || st >= STR_LIFE) {
+        m.visible = false;
+        continue;
+      }
+      m.visible = true;
+      // light ribbons: strong air drag horizontally, low gravity
+      const drag = (1 - Math.exp(-st * 1.6)) / 1.6;
+      const rawY = originY + sd.vy * drag * 1.15 - 0.07 * st * st;
+      const landed = rawY <= 0.016;
+      m.position.set(sd.vx * drag * 1.4, landed ? 0.016 : rawY, sd.vz * drag * 1.4);
+      const unfurl = easeOutBack(clamp01(st / 0.55));
+      const life = st / STR_LIFE;
+      const fade = 1 - life * life * life;
+      m.scale.set(sd.len * 0.55 * fade, sd.len * Math.max(0.15, unfurl) * fade, sd.len * 0.55 * fade);
+      const flutter = Math.sin(st * 5 + i) * 0.25;
+      if (!landed) {
+        m.rotation.set(Math.sin(sd.yaw) * sd.tilt + flutter, t * sd.spin, -Math.cos(sd.yaw) * sd.tilt + flutter * 0.6, "YXZ");
+      } else {
+        m.rotation.set(Math.PI / 2, sd.yaw, 0, "YXZ"); // lying curled on the snow
+      }
+    }
+
+    // Golden star rising out + light beam
+    const se = ge - 0.5;
+    const out = ge > 3.3 ? clamp01((ge - 3.3) / 0.7) : 0;
+    if (giftStarRef.current) {
+      const st = giftStarRef.current;
+      if (opening && se > 0) {
+        st.visible = true;
+        const rise = easeOutBack(clamp01(se / 0.7));
+        st.scale.setScalar(Math.max(0.0001, 0.022 * rise * (1 - out)));
+        st.position.set(0, originY + 0.075 * clamp01(se / 0.7) + Math.sin(t * 3) * 0.006, 0);
+        st.rotation.set(0, t * 2.6, Math.sin(t * 2) * 0.12);
+      } else st.visible = false;
+    }
+    if (giftBeamRef.current) {
+      const bm = giftBeamRef.current;
+      if (opening && se > -0.1) {
+        bm.visible = true;
+        bm.position.set(0, originY + 0.08, 0);
+        const w = 1 + Math.sin(t * 6) * 0.06;
+        bm.scale.set(w, 1, w);
+        (bm.material as THREE.MeshBasicMaterial).opacity = 0.55 * clamp01((se + 0.1) / 0.3) * (1 - out);
+      } else bm.visible = false;
     }
   });
 
@@ -858,10 +1160,9 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
           <coneGeometry args={[0.028, 0.018, 6]} />
           <BrightMat color="#47506b" boost={0.26} />
         </mesh>
-        <mesh position={[0, 0.275, 0]}>
-          <sphereGeometry args={[0.058, 12, 12]} />
-          <meshBasicMaterial color="#ffe18c" transparent opacity={0.30} depthWrite={false} />
-        </mesh>
+        <Glow position={[0, 0.275, 0]} size={0.22} color="#ffc76e" opacity={0.85} />
+        {/* Warm pool of lamplight on the moonlit snow */}
+        <WarmLight position={[0, 0.25, 0.02]} color="#ffbf6b" intensity={0.55} distance={0.55} decay={2} />
         {/* Planted Wooden Skis leaning beside lamp */}
         <group position={[-0.042, 0.055, 0.02]} rotation={[0.16, 0.2, -0.18]}>
           {[-0.009, 0.009].map((sx, i) => (
@@ -912,6 +1213,151 @@ export function SeasonGroundProps3D({ season }: { season: SeasonKey }) {
             <boxGeometry args={[0.028, 0.026, 0.006]} />
             <BrightMat color="#ff8aa8" boost={0.44} />
           </mesh>
+        </group>
+      </group>
+
+      {/* 4. Right-front snowy corner (beside streetlamp): Floating, Rotating, Glowing Gift Box (click to open!) */}
+      <group
+        position={[0.44, 0, 0.13]}
+        onClick={(e) => {
+          stopProp(e);
+          if (giftOpenRef.current <= 0) giftOpenRef.current = GIFT_OPEN_DUR;
+        }}
+      >
+        {/* Soft glowing ground projection ring anchoring the hover */}
+        <mesh ref={giftGroundRingRef} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.022, 0.040, 24]} />
+          <meshBasicMaterial color="#ffe494" transparent opacity={0.45} depthWrite={false} />
+        </mesh>
+
+        {/* Orbiting golden sparkles */}
+        {[0, 1, 2, 3].map((i) => (
+          <mesh
+            key={`gs-${i}`}
+            ref={(el) => {
+              giftSparkRefs.current[i] = el;
+            }}
+          >
+            <octahedronGeometry args={[1, 0]} />
+            <meshBasicMaterial color="#fff3b0" />
+          </mesh>
+        ))}
+
+        {/* Opening burst: colorful confetti flakes */}
+        {GIFT_CONFETTI.map((c, i) => (
+          <mesh
+            key={`gc-${i}`}
+            visible={false}
+            ref={(el) => {
+              giftConfettiRefs.current[i] = el;
+            }}
+          >
+            <boxGeometry args={[1.4, 0.35, 1]} />
+            <meshBasicMaterial color={c.color} side={THREE.DoubleSide} />
+          </mesh>
+        ))}
+
+        {/* Opening burst: curly party streamers */}
+        {GIFT_STREAMERS.map((sd, i) => (
+          <mesh
+            key={`gst-${i}`}
+            visible={false}
+            geometry={GIFT_STREAMER_GEO}
+            ref={(el) => {
+              giftStreamerRefs.current[i] = el;
+            }}
+          >
+            <meshStandardMaterial
+              color={sd.color}
+              emissive={sd.color}
+              emissiveIntensity={0.35}
+              roughness={0.5}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        ))}
+
+        {/* Opening: soft light beam rising out of the box (gradient-faded, never a solid white column) */}
+        <mesh ref={giftBeamRef} visible={false} renderOrder={2}>
+          <cylinderGeometry args={[0.024, 0.017, 0.16, 18, 1, true]} />
+          <meshBasicMaterial
+            map={getBeamTexture() ?? undefined}
+            color="#ffd27a"
+            transparent
+            opacity={0}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            blending={THREE.AdditiveBlending}
+            toneMapped={false}
+          />
+        </mesh>
+
+        {/* Opening: glowing golden star rising out of the box */}
+        <group ref={giftStarRef} visible={false}>
+          <mesh geometry={GIFT_STAR_GEO}>
+            <meshStandardMaterial color="#ffe36e" emissive="#ffcf3d" emissiveIntensity={1.05} roughness={0.25} />
+          </mesh>
+          <Glow size={6} color="#ffd36a" opacity={0.85} />
+        </group>
+
+        {/* Floating & rotating glowing gift box */}
+        <group ref={floatingGiftRef} position={[0, 0.095, 0]}>
+          {/* Warm real point light illuminating nearby snow */}
+          <pointLight ref={giftLightRef} color="#ffde8a" intensity={0.48} distance={0.42} decay={2} />
+
+          {/* Soft outer golden glow (additive radial bloom, no hard disc edge) */}
+          <Glow ref={giftHaloRef} size={0.2} color="#ffc56a" opacity={0.75} />
+
+          {/* Gift box main body */}
+          <mesh position={[0, -0.004, 0]}>
+            <boxGeometry args={[0.052, 0.046, 0.052]} />
+            <meshStandardMaterial color="#ff5a72" emissive="#ff3b5c" emissiveIntensity={0.48} roughness={0.45} />
+          </mesh>
+          {/* Glowing golden crossed ribbons on the body */}
+          <mesh position={[0, -0.004, 0]}>
+            <boxGeometry args={[0.056, 0.047, 0.010]} />
+            <meshStandardMaterial color="#ffe680" emissive="#ffd24d" emissiveIntensity={0.72} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, -0.004, 0]}>
+            <boxGeometry args={[0.010, 0.047, 0.056]} />
+            <meshStandardMaterial color="#ffe680" emissive="#ffd24d" emissiveIntensity={0.72} roughness={0.3} />
+          </mesh>
+          {/* Warm treasure glow revealed inside when the lid opens */}
+          <mesh ref={giftInnerGlowRef} position={[0, 0.0196, 0]} scale={0.001}>
+            <boxGeometry args={[0.046, 0.002, 0.046]} />
+            <meshBasicMaterial color="#fff4b8" />
+          </mesh>
+
+          {/* Lid (blasted off by the confetti; positioned every frame) */}
+          <group ref={giftLidRef} position={[0, 0.022, 0]}>
+            <group>
+              <mesh>
+                <boxGeometry args={[0.058, 0.013, 0.058]} />
+                <meshStandardMaterial color="#ff7086" emissive="#ff4766" emissiveIntensity={0.5} roughness={0.42} />
+              </mesh>
+              <mesh>
+                <boxGeometry args={[0.060, 0.0145, 0.010]} />
+                <meshStandardMaterial color="#ffe680" emissive="#ffd24d" emissiveIntensity={0.72} roughness={0.3} />
+              </mesh>
+              <mesh>
+                <boxGeometry args={[0.010, 0.0145, 0.060]} />
+                <meshStandardMaterial color="#ffe680" emissive="#ffd24d" emissiveIntensity={0.72} roughness={0.3} />
+              </mesh>
+              {/* Sculpted 3D golden bow on top */}
+              <mesh position={[-0.010, 0.014, 0]} rotation={[0.2, 0, 0.55]}>
+                <torusGeometry args={[0.010, 0.0036, 6, 12]} />
+                <meshStandardMaterial color="#fff099" emissive="#ffd859" emissiveIntensity={0.8} roughness={0.25} />
+              </mesh>
+              <mesh position={[0.010, 0.014, 0]} rotation={[-0.2, 0, -0.55]}>
+                <torusGeometry args={[0.010, 0.0036, 6, 12]} />
+                <meshStandardMaterial color="#fff099" emissive="#ffd859" emissiveIntensity={0.8} roughness={0.25} />
+              </mesh>
+              <mesh position={[0, 0.011, 0]}>
+                <sphereGeometry args={[0.0055, 8, 8]} />
+                <meshStandardMaterial color="#fff4b8" emissive="#ffe066" emissiveIntensity={0.85} roughness={0.2} />
+              </mesh>
+            </group>
+          </group>
         </group>
       </group>
     </group>
@@ -1220,10 +1666,7 @@ export function SeasonAirProps3D({ season }: { season: SeasonKey }) {
             <cylinderGeometry args={[0.018, 0.012, 0.036, 8]} />
             <meshBasicMaterial color="#ffdf94" />
           </mesh>
-          <mesh>
-            <sphereGeometry args={[0.038, 10, 10]} />
-            <meshBasicMaterial color="#ffc866" transparent opacity={0.26} depthWrite={false} />
-          </mesh>
+          <Glow size={0.14} color="#ffb45c" opacity={0.8} />
         </group>
       ))}
     </group>

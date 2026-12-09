@@ -25,6 +25,58 @@ const VEIL_COLORS: Record<Season, { mist: string; spark: string }> = {
   winter: { mist: "#e6f2ff", spark: "#c2dcff" },
 };
 
+type LightPreset = {
+  amb: number;
+  ambC: THREE.Color;
+  hemi: number;
+  skyC: THREE.Color;
+  gndC: THREE.Color;
+  key: number;
+  keyC: THREE.Color;
+  fill: number;
+  fillC: THREE.Color;
+};
+/** Bright airy daylight shared by cover / spring / summer / autumn (unchanged look). */
+const LIGHT_DAY: LightPreset = {
+  amb: 0.72,
+  ambC: new THREE.Color("#ffffff"),
+  hemi: 1.1,
+  skyC: new THREE.Color("#ffffff"),
+  gndC: new THREE.Color("#e2dcd2"),
+  key: 1.15,
+  keyC: new THREE.Color("#fffaf0"),
+  fill: 0.55,
+  fillC: new THREE.Color("#dbeafe"),
+};
+/**
+ * Winter night: the renderer is `flat linear` (no tone mapping), so the daylight sum (~3.5) clipped
+ * white snow to pure white and washed every warm glow out. A dimmer cool moonlight keeps the snow
+ * readable but blue-grey, so the lamp / lanterns / gift actually read as warm pools of light.
+ */
+const LIGHT_WINTER: LightPreset = {
+  amb: 0.42,
+  ambC: new THREE.Color("#b4c2f2"),
+  hemi: 0.78,
+  skyC: new THREE.Color("#c4d3fa"),
+  gndC: new THREE.Color("#7a88bb"),
+  key: 0.68,
+  keyC: new THREE.Color("#d6e0ff"),
+  fill: 0.3,
+  fillC: new THREE.Color("#ffd3a0"),
+};
+// Ranges for the 背光面亮度 / 月光色调 sliders. At shadow = 1 and tint = 1 the winter preset uses
+// exactly the original daylight colours (the default, per user request).
+const GND_DARK = new THREE.Color("#2e3760");
+const GND_LIGHT = new THREE.Color("#e2dcd2");
+const AMB_COOL = new THREE.Color("#b4c2f2");
+const AMB_ORIG = new THREE.Color("#ffffff");
+const SKY_COOL = new THREE.Color("#c4d3fa");
+const SKY_ORIG = new THREE.Color("#ffffff");
+const KEY_COOL = new THREE.Color("#b6c8ff");
+const KEY_ORIG = new THREE.Color("#fffaf0");
+const FILL_COOL = new THREE.Color("#ffd3a0");
+const FILL_ORIG = new THREE.Color("#dbeafe");
+
 type CachedFadeItem = {
   mesh: THREE.Mesh;
   mat: THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean; side: THREE.Side };
@@ -334,6 +386,10 @@ export default function Book({ tex, onSpot }: { tex: BookTextures; onSpot: (room
 
   // ---- refs ---------------------------------------------------------------
   const pageRefs = useRef<(THREE.Group | null)[]>([]);
+  const ambRef = useRef<THREE.AmbientLight>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
+  const keyRef = useRef<THREE.DirectionalLight>(null);
+  const fillRef = useRef<THREE.DirectionalLight>(null);
   const floorLineRefs = useRef<(Line2 | null)[]>([]);
   const outlineRefs = useRef<(Line2 | null)[]>([]);
   const popRefs = useRef<{ outer: THREE.Group | null; hinge: THREE.Group | null }[][]>(Array.from({ length: N }, () => []));
@@ -602,15 +658,55 @@ export default function Book({ tex, onSpot }: { tex: BookTextures; onSpot: (room
     const roamBoost = isMobile ? 0.52 : 0.68;
     ortho.zoom = Math.min(size.height / viewH, size.width / viewW) * (1 + roamBoost * rm) * (1 + 2.6 * zm);
     ortho.updateProjectionMatrix();
+
+    // Season-aware lighting: how much of the view is the winter room (0 = day preset, 1 = moonlit night)
+    let winterW = 0;
+    for (let p = 0; p < N; p++) {
+      if (ROOMS[logicalOf(p)].name === "winter") winterW += focusOf(p, f) * e;
+    }
+    winterW = smooth(Math.min(1, winterW));
+    // Winter preset is live-tunable from the 亮度调节 panel (book.light)
+    const lt = book.light;
+    const L0 = LIGHT_DAY;
+    const L1 = LIGHT_WINTER;
+    L1.amb = lt.amb;
+    L1.hemi = lt.hemi;
+    L1.key = lt.key;
+    L1.fill = lt.fill;
+    L1.gndC.lerpColors(GND_DARK, GND_LIGHT, lt.shadow);
+    L1.ambC.lerpColors(AMB_COOL, AMB_ORIG, lt.tint);
+    L1.skyC.lerpColors(SKY_COOL, SKY_ORIG, lt.tint);
+    L1.keyC.lerpColors(KEY_COOL, KEY_ORIG, lt.tint);
+    L1.fillC.lerpColors(FILL_COOL, FILL_ORIG, lt.tint);
+    const ex = lt.exposure; // 冬季亮度: scales only the winter preset, other seasons untouched
+    const mix = (a: number, b: number) => a + (b * ex - a) * winterW;
+    if (ambRef.current) {
+      ambRef.current.intensity = mix(L0.amb, L1.amb);
+      ambRef.current.color.lerpColors(L0.ambC, L1.ambC, winterW);
+    }
+    if (hemiRef.current) {
+      hemiRef.current.intensity = mix(L0.hemi, L1.hemi);
+      hemiRef.current.color.lerpColors(L0.skyC, L1.skyC, winterW);
+      hemiRef.current.groundColor.lerpColors(L0.gndC, L1.gndC, winterW);
+    }
+    if (keyRef.current) {
+      keyRef.current.intensity = mix(L0.key, L1.key);
+      keyRef.current.color.lerpColors(L0.keyC, L1.keyC, winterW);
+    }
+    if (fillRef.current) {
+      fillRef.current.intensity = mix(L0.fill, L1.fill);
+      fillRef.current.color.lerpColors(L0.fillC, L1.fillC, winterW);
+    }
   });
 
   return (
     <group>
-      {/* Bright, airy storybook lighting so 3D diorama colors stay luminous and soft */}
-      <ambientLight intensity={0.72} color="#ffffff" />
-      <hemisphereLight args={["#ffffff", "#e2dcd2", 1.1]} />
-      <directionalLight position={[4, 8, 6]} intensity={1.15} color="#fffaf0" />
-      <directionalLight position={[-4, 4, -4]} intensity={0.55} color="#dbeafe" />
+      {/* Storybook lighting: bright & airy for spring/summer/autumn, blending into a cool moonlit
+          night for winter (driven per-frame by which room is in focus, see useFrame) */}
+      <ambientLight ref={ambRef} intensity={0.72} color="#ffffff" />
+      <hemisphereLight ref={hemiRef} args={["#ffffff", "#e2dcd2", 1.1]} />
+      <directionalLight ref={keyRef} position={[4, 8, 6]} intensity={1.15} color="#fffaf0" />
+      <directionalLight ref={fillRef} position={[-4, 4, -4]} intensity={0.55} color="#dbeafe" />
 
       {pageMats.map((m, k) => (
         <group key={k} ref={(el) => void (pageRefs.current[k] = el)}>

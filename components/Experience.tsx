@@ -6,11 +6,12 @@ import { ContactShadows } from "@react-three/drei";
 import Book from "./Book";
 import Closeup from "./Closeup";
 import { SPOTS } from "@/lib/spots";
-import { HandArrow, HandUnderline } from "./Hand";
+import { HandArrow } from "./Hand";
 import { N, logicalOf, physicalOf } from "@/lib/fold";
 import { ROOMS } from "@/lib/rooms";
 import { book } from "@/lib/store";
 import { buildTextures, type BookTextures } from "@/lib/textures";
+import LightPanel, { loadSavedLight } from "./LightPanel";
 
 const FONT = "Caveat";
 
@@ -21,7 +22,13 @@ export default function Experience() {
   const [writing, setWriting] = useState<{ room: string; spot: string } | null>(null);
   const [weatherAlt, setWeatherAlt] = useState(false);
   const [roamOn, setRoamOn] = useState(false);
+  const [lightPanel, setLightPanel] = useState(false);
   const drag = useRef({ x: 0, startX: 0, active: false });
+
+  // Restore the user's saved 亮度调节 values
+  useEffect(() => {
+    loadSavedLight();
+  }, []);
 
   // Draw every surface once the handwriting font is ready (with a 1.2s safety timeout so slow mobile/WeChat WebViews never hang).
   useEffect(() => {
@@ -120,10 +127,6 @@ export default function Experience() {
   return (
     <main className="stage" data-season={stageSeason} data-weather={weatherAlt ? "alt" : "clear"}>
       <header className="topbar">
-        <div className="wordmark">
-          unfold
-          <HandUnderline />
-        </div>
         <div className="topbar-actions">
           {open && (
             <>
@@ -151,10 +154,20 @@ export default function Experience() {
               >
                 <span>{roamOn ? "📖 退回全景" : "🔍 近景漫游"}</span>
               </button>
+              <button
+                type="button"
+                className={`cute-sound-btn ${lightPanel ? "is-on" : ""}`}
+                onClick={() => setLightPanel((v) => !v)}
+                title="打开亮度调节面板"
+              >
+                <span>☀ 亮度调节</span>
+              </button>
             </>
           )}
         </div>
       </header>
+
+      {open && lightPanel && <LightPanel onClose={() => setLightPanel(false)} />}
 
       <div className="canvas-wrap" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={() => setBookOpen(!open)}>
         {tex && (

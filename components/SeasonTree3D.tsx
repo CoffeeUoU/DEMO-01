@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { DistantRidgeTrees3D, SeasonAirProps3D, SeasonGroundProps3D } from "./SeasonProps3D";
 import SeasonCritters3D from "./SeasonCritters3D";
 import SeasonAtmosphere3D from "./SeasonAtmosphere3D";
+import { Glow, WarmLight } from "./Glow";
 
 export type Season = "spring" | "summer" | "autumn" | "winter";
 
@@ -191,6 +192,14 @@ function Cottage3D({ pos, rotY, snowy }: { pos: [number, number, number]; rotY: 
         <boxGeometry args={[0.028, 0.028, 0.008]} />
         <meshBasicMaterial color="#ffe48c" />
       </mesh>
+      {/* Winter night: candle-warm window glow spilling onto the snow in front of the cottage */}
+      {snowy && (
+        <>
+          <Glow position={[-0.042, 0.072, 0.07]} size={0.085} color="#ffbe62" opacity={0.75} />
+          <Glow position={[0.042, 0.072, 0.07]} size={0.085} color="#ffbe62" opacity={0.75} />
+          <WarmLight position={[0, 0.07, 0.13]} color="#ffb35c" intensity={0.32} distance={0.4} decay={2} />
+        </>
+      )}
     </group>
   );
 }
@@ -930,16 +939,9 @@ export default function SeasonTree3D({
               <sphereGeometry args={[1, 10, 10]} />
               <meshBasicMaterial color="#e8d49c" transparent opacity={0.45} />
             </mesh>
-            {/* Inner warm moonbeam glow */}
-            <mesh>
-              <sphereGeometry args={[0.112, 20, 20]} />
-              <meshBasicMaterial color="#ffefc2" transparent opacity={0.28} depthWrite={false} />
-            </mesh>
-            {/* Outer dreamy silver-blue night aura */}
-            <mesh>
-              <sphereGeometry args={[0.158, 20, 20]} />
-              <meshBasicMaterial color="#a8cbff" transparent opacity={0.16} depthWrite={false} />
-            </mesh>
+            {/* Soft moonlight bloom: warm inner glow + silver-blue night aura (additive, no hard edges) */}
+            <Glow size={0.34} color="#fff0c4" opacity={0.6} />
+            <Glow size={0.66} color="#7fa6ff" opacity={0.4} />
             {/* Twinkling 3D stars across the winter night sky */}
             {[
               [0.24, 0.06, 0.02, 0.016],
@@ -1278,11 +1280,8 @@ export default function SeasonTree3D({
                 <cylinderGeometry args={[0.024, 0.02, 0.055, 8]} />
                 <meshBasicMaterial color="#ffea9f" />
               </mesh>
-              <mesh position={[0, -0.115, 0]}>
-                <sphereGeometry args={[0.072, 12, 12]} />
-                <meshBasicMaterial color="#ffd97d" transparent opacity={0.34} depthWrite={false} />
-              </mesh>
-              <pointLight position={[0, -0.12, 0]} color="#ffd578" intensity={0.32} distance={1.1} decay={2} />
+              <Glow position={[0, -0.115, 0]} size={0.26} color="#ffc266" opacity={0.8} />
+              <WarmLight position={[0, -0.12, 0]} color="#ffd578" intensity={0.32} distance={1.1} decay={2} />
             </group>
           ))}
 
@@ -1303,10 +1302,7 @@ export default function SeasonTree3D({
                   <sphereGeometry args={[0.011, 8, 8]} />
                   <meshBasicMaterial color={b.color} />
                 </mesh>
-                <mesh>
-                  <sphereGeometry args={[0.028, 8, 8]} />
-                  <meshBasicMaterial color={b.color} transparent opacity={0.28} depthWrite={false} />
-                </mesh>
+                <Glow size={0.075} color={b.color} opacity={0.7} />
               </group>
             ))}
           </group>

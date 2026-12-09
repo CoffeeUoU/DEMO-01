@@ -1,6 +1,6 @@
 // The place in each season where you write, and how that journal talks to you.
 
-export type Kind = "cork" | "mirror" | "fridge" | "diary";
+export type Kind = "cork" | "mirror" | "fridge" | "frost" | "diary";
 export type Spot = { title: string; kind: Kind; prompt: string; save: string; empty: string };
 
 export const SPOTS: Record<string, Record<string, Spot>> = {
@@ -34,10 +34,10 @@ export const SPOTS: Record<string, Record<string, Spot>> = {
   winter: {
     journal: {
       title: "winter lantern",
-      kind: "diary",
+      kind: "frost",
       prompt: "in the quiet snow, i am grateful for…",
-      save: "write it down",
-      empty: "a fresh snowy page. the night is still.",
+      save: "pin it",
+      empty: "snowflakes drift softly. leave a winter note.",
     },
   },
 };

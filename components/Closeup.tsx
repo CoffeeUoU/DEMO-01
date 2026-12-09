@@ -12,6 +12,7 @@ const NOTE_COLORS: Record<Kind, string[]> = {
   cork: ["#fff3b5", "#fffdf4", "#dbe8fb", "#fadbe2", "#dff0d4"],
   mirror: ["#fff3b5", "#fadbe2", "#dbe8fb", "#dff0d4"],
   fridge: ["#fffdf4", "#fff3b5", "#fadbe2", "#dbe8fb"],
+  frost: ["#fffdf4", "#dbe8fb", "#f2e7ff", "#fff3b5", "#fadbe2"],
   diary: ["#fffdf4"],
 };
 const MAGNETS = ["#f6a99a", "#9db8ff", "#f0cf6e", "#a9d39a"];
@@ -20,7 +21,7 @@ const tilt = (i: number) => `${(((i * 53) % 7) - 3) * 1.1}deg`;
 
 /** What holds a note to the surface: a push pin, a strip of tape or a fridge magnet. */
 function Holder({ kind, i }: { kind: Kind; i: number }) {
-  if (kind === "cork")
+  if (kind === "cork" || kind === "frost")
     return (
       <svg className="cu-pin" viewBox="0 0 48 56" aria-hidden="true">
         <path className="pin-needle" d="M24 33 C 24.3 39, 23.8 44, 24.2 50" />
